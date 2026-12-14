@@ -255,3 +255,41 @@ def risk_profile_chart(metrics):
     )
 
     return fig
+
+def optimization_allocation_chart(optimization_results):
+
+    fig = go.Figure()
+
+    fig.add_trace(
+        go.Bar(
+            x=optimization_results["Ticker"],
+            y=optimization_results["Current Weight"],
+            name="Current Allocation",
+            marker_color="#94A3B8",
+            hovertemplate="%{x}: %{y:.2%}<extra></extra>"
+        )
+    )
+
+    fig.add_trace(
+        go.Bar(
+            x=optimization_results["Ticker"],
+            y=optimization_results["Optimized Weight"],
+            name="Optimized Allocation",
+            marker_color="#2563EB",
+            hovertemplate="%{x}: %{y:.2%}<extra></extra>"
+        )
+    )
+
+    fig.update_layout(
+        title="Current vs. Optimized Allocation",
+        xaxis_title="Stock",
+        yaxis_title="Portfolio Weight",
+        barmode="group",
+        height=400
+    )
+
+    fig.update_yaxes(tickformat=".0%")
+
+    fig = apply_dashboard_theme(fig)
+
+    return fig

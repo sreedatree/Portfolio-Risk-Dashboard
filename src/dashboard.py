@@ -9,6 +9,7 @@ from charts import correlation_heatmap
 from charts import sector_allocation_chart
 from charts import rolling_volatility_chart
 from charts import risk_profile_chart
+from charts import optimization_allocation_chart
 from insights import generate_insights
 from stock_info import get_stock_info
 from health_score import calculate_health_score
@@ -20,6 +21,7 @@ from calculations import calculate_rolling_volatility
 from calculations import calculate_stock_performance
 from calculations import calculate_portfolio_returns
 from executive_summary import generate_executive_summary
+from portfolio_optimization import optimize_portfolio
 
 
 def section_header(title, caption):
@@ -179,6 +181,11 @@ with st.spinner("Loading market data..."):
             start_date=f"{start_year}-01-01",
             end_date=f"{end_year}-01-01"
         )
+        
+        prices = prices.reindex(columns=tickers)
+
+        if prices.isna().all().any():
+            raise ValueError("Historical data is unavailable for one or more stocks.")
 
         portfolio_growth = calculate_portfolio_growth(
             prices,
@@ -623,6 +630,75 @@ if portfolio_b_tickers:
         comparison_fig = portfolio_comparison_chart(portfolio_a_growth, portfolio_b_growth)
         st.plotly_chart(comparison_fig, use_container_width=True)
         st.dataframe(comparison, use_container_width=True, hide_index=True)
+
+section_header(
+    "Portfolio Optimization",
+    "Explore alternative portfolio allocations using historical market data."
+)
+
+optimization_strategy = st.selectbox(
+    "Optimization Strategy",
+    ["Minimum Volatility", "Maximum Sharpe Ratio"],
+    help="Choose the mathematical objective used to optimize your portfolio."
+)
+
+strategy_map = {
+    "Minimum Volatility": "min_volatility",
+    "Maximum Sharpe Ratio": "max_sharpe"
+}
+
+if optimization_strategy == "Minimum Volatility":
+    st.caption(
+        "Finds an allocation that minimizes historical portfolio volatility."
+    )
+else:
+    st.caption(
+        "Finds an allocation that maximizes historical risk-adjusted returns."
+    )
+
+try:
+    optimized_weights = optimize_portfolio(
+        prices,
+        strategy=strategy_map[optimization_strategy]
+    )
+
+    optimization_results = pd.DataFrame({
+        "Ticker": prices.columns,
+        "Current Weight": weights,
+        "Optimized Weight": optimized_weights
+    })
+
+    optimization_results["Weight Change"] = (
+        optimization_results["Optimized Weight"]
+        - optimization_results["Current Weight"]
+    )
+
+    st.dataframe(
+        optimization_results.style.format({
+            "Current Weight": "{:.2%}",
+            "Optimized Weight": "{:.2%}",
+            "Weight Change": "{:+.2%}"
+        }),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    allocation_fig = optimization_allocation_chart(
+        optimization_results
+    )
+
+    st.plotly_chart(
+        allocation_fig,
+        use_container_width=True
+    )
+
+    st.caption(
+        "Optimization results are based on historical data "
+        "and do not guarantee future performance."
+    )
+
+except Exception as error:
+    st.error(f"Portfolio optimization failed: {error}")
 
 # Present generated market insights and dashboard version information.
 section_header(
