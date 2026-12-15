@@ -5,18 +5,19 @@ def calculate_health_score(metrics, sector_allocation, weights):
 
     score = 0
     insights = []
+    strengths = []
 
     # -----------------------------
     # Diversification
     # -----------------------------
-    holdings = len(weights)
+    holdings = sum(weight > 0 for weight in weights)
 
     if holdings >= 8:
         score += 20
-        insights.append("✅ Excellent diversification.")
+        strengths.append("✅ Excellent diversification.")
     elif holdings >= 5:
         score += 15
-        insights.append("🟢 Good diversification.")
+        strengths.append("🟢 Good diversification.")
     elif holdings >= 3:
         score += 10
         insights.append("🟡 Moderate diversification.")
@@ -31,10 +32,10 @@ def calculate_health_score(metrics, sector_allocation, weights):
 
     if largest_weight <= 0.20:
         score += 20
-        insights.append("✅ Holdings are well balanced.")
+        strengths.append("✅ Holdings are well balanced.")
     elif largest_weight <= 0.30:
         score += 15
-        insights.append("🟢 Slight concentration risk.")
+        strengths.append("🟢 Slight concentration risk.")
     elif largest_weight <= 0.40:
         score += 10
         insights.append("🟡 One holding dominates the portfolio.")
@@ -49,10 +50,10 @@ def calculate_health_score(metrics, sector_allocation, weights):
 
     if largest_sector <= 0.35:
         score += 20
-        insights.append("✅ Excellent sector balance.")
+        strengths.append("✅ Excellent sector balance.")
     elif largest_sector <= 0.50:
         score += 15
-        insights.append("🟢 Good sector diversification.")
+        strengths.append("🟢 Good sector diversification.")
     elif largest_sector <= 0.65:
         score += 10
         insights.append("🟡 Heavy exposure to one sector.")
@@ -108,5 +109,6 @@ def calculate_health_score(metrics, sector_allocation, weights):
         "score": score,
         "grade": grade,
         "risk": risk,
-        "insights": insights
+        "insights": insights,
+        "strengths": strengths
     }

@@ -1,6 +1,7 @@
 # Portfolio calculation utilities for returns, growth, risk, and allocation.
 
 import pandas as pd
+import numpy as np
 from data_loader import load_market_data
 
 
@@ -14,96 +15,80 @@ def _align_weights(weights, tickers):
     return pd.Series(weights, index=tickers, dtype=float)
 
 
+TRADING_DAYS = 252
+RISK_FREE_RATE = 0.02
+
+
+def calculate_sharpe_ratio(annual_return, annual_volatility):
+    if not np.isfinite(annual_volatility) or annual_volatility <= 0:
+        return float("nan")
+    return (annual_return - RISK_FREE_RATE) / annual_volatility
+
+
+def usable_prices(prices):
+    return prices.sort_index().where(lambda x: np.isfinite(x) & (x > 0)).dropna()
+
+
+def align_prices(left, right):
+    left, right = usable_prices(left).align(usable_prices(right), join="inner", axis=0)
+    if len(left) < 3:
+        raise ValueError("At least three shared usable price dates are required.")
+    return left, right
+
+
 def calculate_returns(prices):
-    """Calculate daily percentage returns for each stock, excluding missing rows."""
-    return prices.pct_change(fill_method=None).dropna()
+    return usable_prices(prices).pct_change(fill_method=None).dropna()
 
 
 def calculate_portfolio_returns(prices, weights):
-    """Calculate weighted daily portfolio returns from individual stock returns."""
     returns = calculate_returns(prices)
     if returns.empty:
         raise ValueError("Not enough usable price data to calculate portfolio returns.")
     return returns.dot(_align_weights(weights, returns.columns))
 
 
-def calculate_portfolio_growth(prices, weights, start_date=None, end_date=None):
-    """Calculate cumulative portfolio growth alongside normalized SPY growth."""
-
-    # Compound daily weighted returns into a cumulative growth series.
-    portfolio_returns = calculate_portfolio_returns(prices, weights)
-    portfolio_growth = (1 + portfolio_returns).cumprod()
-
-    if isinstance(portfolio_growth, pd.DataFrame):
-        portfolio_growth = portfolio_growth.squeeze()
-
-    # Retrieve benchmark prices for the same selected date range.
-    market_prices = load_market_data(
-        start_date=start_date,
-        end_date=end_date
-    )
-
-    if isinstance(market_prices, pd.DataFrame):
-        market_prices = market_prices.squeeze()
-
-    # Normalize the benchmark to a starting value of 1 for comparison.
-    benchmark_growth = market_prices / market_prices.iloc[0]
-
-    return {
-        "portfolio": portfolio_growth,
-        "benchmark": benchmark_growth
-    }
+def normalized_growth(prices, weights):
+    prices = usable_prices(prices)
+    returns = calculate_portfolio_returns(prices, weights)
+    return pd.concat([pd.Series([1.0], index=prices.index[:1]), (1 + returns).cumprod()])
 
 
-def calculate_portfolio_comparison(prices_a, weights_a, prices_b, weights_b):
-    """Compare total return, annualized volatility, Sharpe ratio, and drawdown."""
+def align_benchmark(prices, start_date=None, end_date=None):
+    market = load_market_data(start_date=start_date, end_date=end_date)
+    if isinstance(market, pd.DataFrame):
+        market = market.iloc[:, 0]
+    return align_prices(prices, market)
 
-    returns_a = calculate_portfolio_returns(prices_a, weights_a)
-    returns_b = calculate_portfolio_returns(prices_b, weights_b)
 
-    portfolio_growth_a = (1 + returns_a).cumprod()
-    portfolio_growth_b = (1 + returns_b).cumprod()
+def calculate_portfolio_growth(prices, weights, start_date=None, end_date=None, market_prices=None):
+    if market_prices is None:
+        prices, market_prices = align_benchmark(prices, start_date, end_date)
+    else:
+        prices, market_prices = align_prices(prices, market_prices)
+    return {"portfolio": normalized_growth(prices, weights),
+            "benchmark": market_prices / market_prices.iloc[0]}
 
-    total_return_a = portfolio_growth_a.iloc[-1] - 1
-    total_return_b = portfolio_growth_b.iloc[-1] - 1
 
-    # Annualize daily volatility using approximately 252 trading days per year.
-    volatility_a = returns_a.std() * (252 ** 0.5)
-    volatility_b = returns_b.std() * (252 ** 0.5)
+def calculate_portfolio_comparison(prices_a, weights_a, prices_b, weights_b, return_growth=False):
+    prices_a, prices_b = align_prices(prices_a, prices_b)
+    growth_a = normalized_growth(prices_a, weights_a)
+    growth_b = normalized_growth(prices_b, weights_b)
 
-    # Estimate annualized Sharpe ratios from daily returns (no risk-free adjustment).
-    sharpe_a = (returns_a.mean() / returns_a.std()) * (252 ** 0.5)
-    sharpe_b = (returns_b.mean() / returns_b.std()) * (252 ** 0.5)
+    def metrics(prices, weights, growth):
+        returns = calculate_portfolio_returns(prices, weights)
+        volatility = returns.std() * TRADING_DAYS ** 0.5
+        return [growth.iloc[-1] - 1, volatility,
+                calculate_sharpe_ratio(returns.mean() * TRADING_DAYS, volatility),
+                (growth / growth.cummax() - 1).min()]
 
-    # Measure each portfolio's largest decline from its prior cumulative peak.
-    max_drawdown_a = (
-        portfolio_growth_a / portfolio_growth_a.cummax() - 1
-    ).min()
-
-    max_drawdown_b = (
-        portfolio_growth_b / portfolio_growth_b.cummax() - 1
-    ).min()
-
-    return pd.DataFrame({
-        "Metric": [
-            "Total Return",
-            "Volatility",
-            "Sharpe Ratio",
-            "Max Drawdown"
-        ],
-        "Portfolio A": [
-            total_return_a,
-            volatility_a,
-            sharpe_a,
-            max_drawdown_a
-        ],
-        "Portfolio B": [
-            total_return_b,
-            volatility_b,
-            sharpe_b,
-            max_drawdown_b
-        ]
+    comparison = pd.DataFrame({
+        "Metric": ["Total Return", "Volatility", "Sharpe Ratio", "Max Drawdown"],
+        "Portfolio A": metrics(prices_a, weights_a, growth_a),
+        "Portfolio B": metrics(prices_b, weights_b, growth_b)
     })
+    if return_growth:
+        return comparison, growth_a, growth_b
+    return comparison
 
 
 def calculate_correlation(prices):
@@ -120,6 +105,8 @@ def calculate_sector_allocation(stock_info, weights):
     aligned_weights = _align_weights(weights, [stock["Ticker"] for stock in stock_info])
     for stock, weight in zip(stock_info, aligned_weights):
 
+        if weight <= 0:
+            continue
         sector = stock["Sector"]
 
         if sector not in allocation:

@@ -1,6 +1,6 @@
 import numpy as np
 from scipy.optimize import minimize
-from calculations import calculate_returns
+from calculations import calculate_returns, calculate_sharpe_ratio, TRADING_DAYS, _align_weights
 
 
 def portfolio_statistics(weights, annual_returns, covariance_matrix):
@@ -18,8 +18,8 @@ def optimize_portfolio(prices, strategy="min_volatility"):
 
     returns = calculate_returns(prices)
 
-    annual_returns = returns.mean() * 252
-    covariance_matrix = returns.cov() * 252
+    annual_returns = returns.mean() * TRADING_DAYS
+    covariance_matrix = returns.cov() * TRADING_DAYS
 
     num_assets = len(returns.columns)
 
@@ -27,7 +27,6 @@ def optimize_portfolio(prices, strategy="min_volatility"):
         [1 / num_assets] * num_assets
     )
 
-    risk_free_rate = 0.02
 
     bounds = tuple(
         (0, 1) for _ in range(num_assets)
@@ -59,9 +58,7 @@ def optimize_portfolio(prices, strategy="min_volatility"):
         if volatility == 0:
             return np.inf
 
-        sharpe_ratio = (
-            portfolio_return - risk_free_rate
-        ) / volatility
+        sharpe_ratio = calculate_sharpe_ratio(portfolio_return, volatility)
 
         return -sharpe_ratio
 
@@ -93,11 +90,10 @@ def generate_efficient_frontier(prices, num_portfolios=2000):
 
     returns = calculate_returns(prices)
 
-    annual_returns = returns.mean().to_numpy() * 252
-    covariance_matrix = returns.cov().to_numpy() * 252
+    annual_returns = returns.mean().to_numpy() * TRADING_DAYS
+    covariance_matrix = returns.cov().to_numpy() * TRADING_DAYS
 
     num_assets = len(returns.columns)
-    risk_free_rate = 0.02
 
     if num_assets < 2:
         raise ValueError(
@@ -120,10 +116,7 @@ def generate_efficient_frontier(prices, num_portfolios=2000):
             covariance_matrix
         )
 
-        sharpe_ratio = (
-            (portfolio_return - risk_free_rate) / volatility
-            if volatility > 0 else np.nan
-        )
+        sharpe_ratio = calculate_sharpe_ratio(portfolio_return, volatility)
 
         simulated_returns.append(portfolio_return)
         simulated_volatilities.append(volatility)
@@ -205,13 +198,12 @@ def compare_optimized_portfolios(prices, current_weights):
 
     returns = calculate_returns(prices)
 
-    annual_returns = returns.mean().to_numpy() * 252
-    covariance_matrix = returns.cov().to_numpy() * 252
+    annual_returns = returns.mean().to_numpy() * TRADING_DAYS
+    covariance_matrix = returns.cov().to_numpy() * TRADING_DAYS
 
-    risk_free_rate = 0.02
 
     portfolios = {
-        "Current Portfolio": np.asarray(current_weights),
+        "Current Portfolio": _align_weights(current_weights, returns.columns).to_numpy(),
 
         "Minimum Volatility": optimize_portfolio(
             prices,
@@ -235,8 +227,7 @@ def compare_optimized_portfolios(prices, current_weights):
         )
 
         sharpe_ratio = (
-            (annual_return - risk_free_rate) / volatility
-            if volatility > 0 else np.nan
+            calculate_sharpe_ratio(annual_return, volatility)
         )
 
         comparison[name] = {

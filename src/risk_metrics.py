@@ -1,44 +1,20 @@
 # Calculate historical portfolio risk metrics using weighted daily returns.
 
-from calculations import calculate_portfolio_returns
+from calculations import (calculate_portfolio_returns, calculate_sharpe_ratio,
+                          align_benchmark, align_prices, normalized_growth,
+                          TRADING_DAYS, RISK_FREE_RATE)
 from data_loader import load_market_data
 
 
-def calculate_beta(prices, start_date, end_date, weights):
-    """
-    Measure portfolio sensitivity to the S&P 500 (SPY) benchmark
-    using covariance and market variance.
-    """
-
-    # Calculate the portfolio's weighted daily returns.
+def calculate_beta(prices, start_date, end_date, weights, market_prices=None):
+    if market_prices is None:
+        prices, market_prices = align_benchmark(prices, start_date, end_date)
+    else:
+        prices, market_prices = align_prices(prices, market_prices)
     portfolio_returns = calculate_portfolio_returns(prices, weights)
-
-    # Load historical market prices for the selected analysis period.
-    market_prices = load_market_data(
-        start_date,
-        end_date
-    )
-
-    # Convert market prices into daily percentage returns.
-    market_returns = market_prices.pct_change().dropna()
-
-    # Ensure the benchmark returns are represented as a Series.
-    if hasattr(market_returns, "squeeze"):
-        market_returns = market_returns.squeeze()
-
-    # Align portfolio and benchmark returns using shared trading dates.
-    portfolio_returns, market_returns = portfolio_returns.align(
-        market_returns,
-        join="inner"
-    )
-
-    # Beta = Covariance(Portfolio, Market) / Variance(Market).
-    covariance = portfolio_returns.cov(market_returns)
-    market_variance = market_returns.var()
-
-    beta = covariance / market_variance
-
-    return beta
+    market_returns = market_prices.pct_change(fill_method=None).dropna()
+    variance = market_returns.var()
+    return portfolio_returns.cov(market_returns) / variance if variance > 0 else float("nan")
 
 
 def calculate_max_drawdown(prices, weights):
@@ -51,7 +27,7 @@ def calculate_max_drawdown(prices, weights):
     portfolio_returns = calculate_portfolio_returns(prices, weights)
 
     # Convert daily returns into cumulative portfolio growth.
-    portfolio_growth = (1 + portfolio_returns).cumprod()
+    portfolio_growth = normalized_growth(prices, weights)
 
     # Track the highest portfolio value reached up to each date.
     rolling_max = portfolio_growth.cummax()
@@ -73,9 +49,9 @@ def calculate_sortino_ratio(prices, weights):
 
     portfolio_returns = calculate_portfolio_returns(prices, weights)
 
-    # Assume a 2% annual risk-free rate and 252 trading days per year.
-    risk_free_rate = 0.02
-    daily_risk_free_rate = risk_free_rate / 252
+    # Assume a 2% annual risk-free rate and TRADING_DAYS trading days per year.
+    risk_free_rate = RISK_FREE_RATE
+    daily_risk_free_rate = risk_free_rate / TRADING_DAYS
 
     # Calculate returns above or below the daily risk-free threshold.
     excess_returns = portfolio_returns - daily_risk_free_rate
@@ -84,14 +60,14 @@ def calculate_sortino_ratio(prices, weights):
     downside_returns = excess_returns[excess_returns < 0]
 
     # Annualize the standard deviation of downside returns.
-    downside_deviation = downside_returns.std() * (252 ** 0.5)
+    downside_deviation = downside_returns.std() * (TRADING_DAYS ** 0.5)
 
     # Avoid division by zero when downside volatility is zero.
     if downside_deviation == 0:
         return 0
 
     # Convert average daily portfolio returns into an annualized return.
-    annual_return = portfolio_returns.mean() * 252
+    annual_return = portfolio_returns.mean() * TRADING_DAYS
 
     # Sortino Ratio = Excess Annual Return / Downside Deviation.
     return (annual_return - risk_free_rate) / downside_deviation
@@ -110,7 +86,7 @@ def calculate_value_at_risk(prices, weights, confidence_level=0.95):
     return portfolio_returns.quantile(1 - confidence_level)
 
 
-def calculate_risk_metrics(prices, start_date, end_date, weights):
+def calculate_risk_metrics(prices, start_date, end_date, weights, market_prices=None):
     """
     Calculate and combine key portfolio performance and risk metrics,
     including annual return, volatility, Sharpe ratio, beta,
@@ -120,20 +96,20 @@ def calculate_risk_metrics(prices, start_date, end_date, weights):
     # Calculate weighted daily portfolio returns.
     portfolio_returns = calculate_portfolio_returns(prices, weights)
 
-    # Annualize average daily returns using 252 trading days.
-    annual_return = portfolio_returns.mean() * 252
+    # Annualize average daily returns using TRADING_DAYS trading days.
+    annual_return = portfolio_returns.mean() * TRADING_DAYS
 
-    # Annualize daily volatility using the square root of 252.
-    volatility = portfolio_returns.std() * (252 ** 0.5)
+    # Annualize daily volatility using the square root of TRADING_DAYS.
+    volatility = portfolio_returns.std() * (TRADING_DAYS ** 0.5)
 
     # Assume a 2% annual risk-free rate.
-    risk_free_rate = 0.02
+    risk_free_rate = RISK_FREE_RATE
 
     # Sharpe Ratio = (Annual Return - Risk-Free Rate) / Volatility.
-    sharpe_ratio = (annual_return - risk_free_rate) / volatility
+    sharpe_ratio = calculate_sharpe_ratio(annual_return, volatility)
 
     # Measure portfolio sensitivity relative to the market benchmark.
-    beta = calculate_beta(prices, start_date, end_date, weights)
+    beta = calculate_beta(prices, start_date, end_date, weights, market_prices)
 
     # Calculate the portfolio's largest historical decline.
     max_drawdown = calculate_max_drawdown(prices, weights)

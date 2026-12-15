@@ -15,7 +15,7 @@ from charts import efficient_frontier_chart
 from insights import generate_insights
 from stock_info import get_stock_info
 from health_score import calculate_health_score
-from calculations import calculate_portfolio_growth
+from calculations import calculate_portfolio_growth, align_benchmark, TRADING_DAYS
 from calculations import calculate_portfolio_comparison
 from calculations import calculate_correlation
 from calculations import calculate_sector_allocation
@@ -194,11 +194,17 @@ with st.spinner("Loading market data..."):
         if prices.isna().all().any():
             raise ValueError("Historical data is unavailable for one or more stocks.")
 
+        raw_prices = prices.copy()
+        prices, market_prices = align_benchmark(
+            prices, f"{start_year}-01-01", f"{end_year}-01-01"
+        )
+
         portfolio_growth = calculate_portfolio_growth(
             prices,
             weights,
             start_date=f"{start_year}-01-01",
-            end_date=f"{end_year}-01-01"
+            end_date=f"{end_year}-01-01",
+            market_prices=market_prices
         )
 
         corr_matrix = calculate_correlation(prices)
@@ -207,7 +213,8 @@ with st.spinner("Loading market data..."):
             prices,
             start_date=f"{start_year}-01-01",
             end_date=f"{end_year}-01-01",
-            weights=weights
+            weights=weights,
+            market_prices=market_prices
         )
 
         stock_performance = calculate_stock_performance(
@@ -246,6 +253,9 @@ section_header(
     "Portfolio Metrics",
     "Key performance and risk metrics calculated from historical returns."
 )
+
+st.caption(f"Effective analysis period: {prices.index[0]:%Y-%m-%d} to {prices.index[-1]:%Y-%m-%d}")
+st.caption("Sharpe ratio assumes a 2% annual risk-free rate and 252 trading days.")
 
 portfolio_return = portfolio_growth["portfolio"].iloc[-1] - 1
 benchmark_return = portfolio_growth["benchmark"].iloc[-1] - 1
@@ -548,6 +558,11 @@ with st.container(border=True):
     st.divider()
 
     st.markdown("### Strengths")
+    if health["strengths"]:
+        for item in health["strengths"]:
+            st.success(item)
+    else:
+        st.info("No strengths identified by the current scoring criteria.")
 
     st.divider()
 
@@ -563,12 +578,12 @@ if largest_holding["Weight"] > 0.35:
 
 if largest_sector[1] > 0.50:
     recommendations.append(
-        f"Technology concentration is high. Consider adding holdings in other sectors."
+        f"{largest_sector[0]} concentration is high. Consider adding holdings in other sectors."
     )
 
 if metrics["Beta"] > 1.2:
     recommendations.append(
-        "Portfolio volatility is above the overall market."
+        "Portfolio sensitivity to market movements is elevated."
     )
 
 if metrics["Sharpe Ratio"] < 1:
@@ -584,8 +599,11 @@ if not recommendations:
 for recommendation in recommendations:
     st.warning(recommendation)
 
-    for item in health["insights"]:
-        st.success(item)
+st.markdown("### Portfolio Health Insights")
+for item in health["insights"]:
+    st.info(item)
+if not health["insights"]:
+    st.info("No additional concentration concerns identified.")
 
 st.divider()
 
@@ -620,20 +638,16 @@ if portfolio_b_tickers:
         portfolio_b_weights = pd.Series(
             1 / len(portfolio_b_tickers), index=portfolio_b_tickers
         )
-        comparison = calculate_portfolio_comparison(
-            prices, weights, portfolio_b_prices, portfolio_b_weights
+        comparison, portfolio_a_growth, portfolio_b_growth = calculate_portfolio_comparison(
+            raw_prices, weights, portfolio_b_prices, portfolio_b_weights,
+            return_growth=True
         )
-
-        # Use the same ticker-aligned returns for the table and chart.
-        portfolio_a_growth = (1 + calculate_portfolio_returns(prices, weights)).cumprod()
-        portfolio_b_growth = (
-            1 + calculate_portfolio_returns(portfolio_b_prices, portfolio_b_weights)
-        ).cumprod()
     except ValueError as error:
         st.error(f"Unable to compare Portfolio B: {error}")
     except Exception:
         st.error("Unable to load Portfolio B market data. Please try again.")
     else:
+        st.caption(f"Effective analysis period: {portfolio_a_growth.index[0]:%Y-%m-%d} to {portfolio_a_growth.index[-1]:%Y-%m-%d}")
         comparison_fig = portfolio_comparison_chart(portfolio_a_growth, portfolio_b_growth)
         st.plotly_chart(comparison_fig, use_container_width=True)
         st.dataframe(comparison, use_container_width=True, hide_index=True)
@@ -728,10 +742,10 @@ elif st.checkbox("Show Efficient Frontier"):
 
             returns = prices.pct_change().dropna()
 
-            annual_returns = returns.mean().to_numpy() * 252
+            annual_returns = returns.mean().to_numpy() * TRADING_DAYS
 
             covariance_matrix = (
-                returns.cov().to_numpy() * 252
+                returns.cov().to_numpy() * TRADING_DAYS
             )
 
             min_vol_weights = optimize_portfolio(
@@ -875,6 +889,6 @@ for insight in insights:
 st.divider()
 
 st.caption(
-    "Portfolio Risk Dashboard v3.1 Beta\n\n"
+    "Portfolio Risk Dashboard v3.7 Beta\n\n"
     "Built with Python • Streamlit • Plotly • Pandas • yfinance"
 )
