@@ -29,6 +29,14 @@ from portfolio_optimization import (
     generate_efficient_frontier,
     portfolio_statistics
 )
+from stress_testing import (
+    calculate_stress_test,
+    STRESS_SCENARIOS
+)
+from stress_testing import compare_stress_scenarios
+from charts import stress_scenario_comparison_chart
+from charts import stress_value_chart
+from charts import stress_contribution_chart
 
 
 def section_header(title, caption):
@@ -873,9 +881,232 @@ try:
         "optimization results and do not guarantee future performance."
     )
 
+
 except Exception as error:
 
     st.error(f"Unable to compare optimized portfolios: {error}")
+
+section_header(
+    "Portfolio Stress Testing",
+    "Evaluate how your portfolio could respond to "
+    "hypothetical adverse market conditions."
+)
+
+scenario_col, value_col = st.columns(2)
+
+with scenario_col:
+    selected_scenario = st.selectbox(
+        "Stress Scenario",
+        list(STRESS_SCENARIOS.keys()),
+        help="Select a hypothetical market or sector decline."
+    )
+
+with value_col:
+    portfolio_value = st.number_input(
+        "Portfolio Value ($)",
+        min_value=100.0,
+        value=10000.0,
+        step=1000.0,
+        format="%.2f"
+    )
+
+try:
+
+    sector_lookup = {
+        stock["Ticker"]: stock["Sector"]
+        for stock in stock_info
+    }
+
+    sectors = [
+        sector_lookup.get(ticker, "Unknown")
+        for ticker in tickers
+    ]
+
+    stress_results = calculate_stress_test(
+        tickers,
+        weights.reindex(tickers),
+        sectors,
+        selected_scenario,
+        portfolio_value
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Portfolio Impact",
+        f"{stress_results['Portfolio Impact']:.2%}"
+    )
+
+    col2.metric(
+        "Estimated Loss",
+        f"${abs(stress_results['Estimated Change']):,.2f}"
+    )
+
+    col3.metric(
+        "Stressed Portfolio Value",
+        f"${stress_results['Stressed Value']:,.2f}",
+        delta=f"{stress_results['Portfolio Impact']:.2%}"
+    )
+
+    stress_holdings = stress_results["Holdings"]
+
+    chart_col1, chart_col2 = st.columns(2)
+
+    with chart_col1:
+
+        stress_value_fig = stress_value_chart(
+            stress_results
+        )
+
+        st.plotly_chart(
+            stress_value_fig,
+            use_container_width=True
+        )
+
+    with chart_col2:
+
+        stress_contribution_fig = stress_contribution_chart(
+            stress_holdings
+        )
+
+        st.plotly_chart(
+            stress_contribution_fig,
+            use_container_width=True
+        )
+
+    st.markdown("#### Individual Holding Impact")
+
+    st.dataframe(
+        stress_holdings.style.format({
+            "Weight": "{:.2%}",
+            "Stress Impact": "{:.2%}",
+            "Portfolio Contribution": "{:.2%}",
+            "Estimated Change": "${:,.2f}"
+        }),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.caption(
+        "Stress testing uses hypothetical price shocks "
+        "and does not predict future market performance."
+    )
+
+    if "Unknown" in sectors:
+        st.warning(
+            "Some holdings have unknown sector classifications. "
+            "Sector-specific stress results may be incomplete."
+        )
+
+    st.divider()
+
+    st.markdown("### Stress Scenario Comparison")
+
+    st.caption(
+        "Compare portfolio exposure across all "
+        "available hypothetical stress scenarios."
+    )
+
+    scenario_comparison = compare_stress_scenarios(
+        tickers,
+        weights.reindex(tickers),
+        sectors,
+        portfolio_value
+    )
+
+    comparison_fig = stress_scenario_comparison_chart(
+        scenario_comparison
+    )
+
+    st.plotly_chart(
+        comparison_fig,
+        use_container_width=True
+    )
+
+    st.dataframe(
+        scenario_comparison.style.format({
+            "Portfolio Impact": "{:.2%}",
+            "Estimated Loss": "${:,.2f}",
+            "Remaining Value": "${:,.2f}"
+        }),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.markdown("### Portfolio Resilience Analysis")
+
+    worst_scenario = scenario_comparison.iloc[0]
+    best_scenario = scenario_comparison.iloc[-1]
+
+    sector_scenarios = scenario_comparison[
+        scenario_comparison["Scenario"].isin([
+            "Technology Sector Crash",
+            "Energy Sector Crash",
+            "Financial Sector Crisis"
+        ])
+    ]
+
+    worst_sector = sector_scenarios.iloc[0]
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Worst-Case Tested Impact",
+        f"{worst_scenario['Portfolio Impact']:.2%}",
+        help=worst_scenario["Scenario"]
+    )
+
+    col2.metric(
+        "Least Impacted Scenario",
+        f"{best_scenario['Portfolio Impact']:.2%}",
+        help=best_scenario["Scenario"]
+    )
+
+    col3.metric(
+        "Largest Sector Stress Impact",
+        f"{worst_sector['Portfolio Impact']:.2%}",
+        help=worst_sector["Scenario"]
+    )
+
+    st.markdown("#### Resilience Insights")
+
+    st.info(
+        f"The largest simulated loss occurs during "
+        f"the {worst_scenario['Scenario']} scenario, "
+        f"with an estimated portfolio decline of "
+        f"{abs(worst_scenario['Portfolio Impact']):.2%}."
+    )
+
+    if worst_sector["Portfolio Impact"] < 0:
+
+        st.warning(
+            f"Among the tested sector scenarios, "
+            f"{worst_sector['Scenario']} produces "
+            f"the largest portfolio decline of "
+            f"{abs(worst_sector['Portfolio Impact']):.2%}."
+        )
+
+    else:
+
+        st.info(
+            "The portfolio has no positive allocation "
+            "to the sectors affected by the tested "
+            "sector-specific scenarios."
+        )
+
+    st.caption(
+        "Resilience insights are based on the selected "
+        "hypothetical shocks, not the probability of "
+        "these events or a maximum possible loss."
+    )
+
+except Exception as error:
+
+    st.error(
+        f"Unable to calculate portfolio stress test: {error}"
+    )
+
+st.divider()
 
 # Present generated market insights and dashboard version information.
 section_header(

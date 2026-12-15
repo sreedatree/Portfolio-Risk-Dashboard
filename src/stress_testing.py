@@ -115,3 +115,33 @@ def calculate_stress_test(
         "Stressed Value": stressed_value,
         "Holdings": results_df
     }
+
+def compare_stress_scenarios(
+    tickers,
+    weights,
+    sectors,
+    portfolio_value=10000
+):
+
+    comparison = []
+
+    for scenario in STRESS_SCENARIOS:
+
+        result = calculate_stress_test(
+            tickers,
+            weights,
+            sectors,
+            scenario,
+            portfolio_value
+        )
+
+        comparison.append({
+            "Scenario": scenario,
+            "Portfolio Impact": result["Portfolio Impact"],
+            "Estimated Loss": -result["Estimated Change"],
+            "Remaining Value": result["Stressed Value"]
+        })
+
+    return pd.DataFrame(comparison).sort_values(
+        "Portfolio Impact"
+    ).reset_index(drop=True)

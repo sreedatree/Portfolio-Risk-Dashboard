@@ -378,3 +378,109 @@ def efficient_frontier_chart(frontier_data, portfolio_points):
     fig.update_yaxes(tickformat=".0%")
 
     return apply_dashboard_theme(fig)
+
+def stress_value_chart(stress_results):
+
+    original_value = stress_results["Original Value"]
+    stressed_value = stress_results["Stressed Value"]
+
+    fig = go.Figure()
+
+    fig.add_trace(go.Bar(
+        x=["Original Value", "Stressed Value"],
+        y=[original_value, stressed_value],
+        marker_color=["#2563EB", "#DC2626"],
+        text=[
+            f"${original_value:,.2f}",
+            f"${stressed_value:,.2f}"
+        ],
+        textposition="outside",
+        hovertemplate="%{x}: $%{y:,.2f}<extra></extra>"
+    ))
+
+    fig.update_layout(
+        title="Portfolio Value Impact",
+        yaxis_title="Portfolio Value ($)",
+        yaxis_tickprefix="$",
+        yaxis_range=[0, original_value * 1.2],
+        showlegend=False,
+        height=400
+    )
+
+    return apply_dashboard_theme(fig)
+
+
+def stress_contribution_chart(stress_holdings):
+
+    chart_data = stress_holdings.sort_values(
+        "Estimated Change",
+        ascending=False
+    )
+
+    fig = go.Figure()
+
+    fig.add_trace(go.Bar(
+        x=chart_data["Estimated Change"],
+        y=chart_data["Ticker"],
+        orientation="h",
+        marker_color=[
+            "#DC2626" if change < 0 else "#94A3B8"
+            for change in chart_data["Estimated Change"]
+        ],
+        customdata=chart_data["Portfolio Contribution"],
+        hovertemplate=(
+            "<b>%{y}</b><br>"
+            "Estimated Change: $%{x:,.2f}<br>"
+            "Portfolio Contribution: %{customdata:.2%}"
+            "<extra></extra>"
+        )
+    ))
+
+    fig.update_layout(
+        title="Holding Loss Contribution",
+        xaxis_title="Estimated Change ($)",
+        xaxis_tickprefix="$",
+        yaxis_title="",
+        showlegend=False,
+        height=400
+    )
+
+    return apply_dashboard_theme(fig)
+
+def stress_scenario_comparison_chart(comparison):
+
+    chart_data = comparison.sort_values(
+        "Portfolio Impact",
+        ascending=False
+    )
+
+    fig = go.Figure()
+
+    fig.add_trace(go.Bar(
+        x=chart_data["Portfolio Impact"],
+        y=chart_data["Scenario"],
+        orientation="h",
+        marker_color="#DC2626",
+        text=chart_data["Portfolio Impact"].map(
+            lambda x: f"{x:.2%}"
+        ),
+        textposition="auto",
+        customdata=chart_data["Estimated Loss"],
+        hovertemplate=(
+            "<b>%{y}</b><br>"
+            "Portfolio Impact: %{x:.2%}<br>"
+            "Estimated Loss: $%{customdata:,.2f}"
+            "<extra></extra>"
+        )
+    ))
+
+    fig.update_layout(
+        title="Stress Scenario Comparison",
+        xaxis_title="Estimated Portfolio Impact",
+        xaxis_tickformat=".0%",
+        yaxis_title="",
+        showlegend=False,
+        height=450
+    )
+
+    return apply_dashboard_theme(fig)
