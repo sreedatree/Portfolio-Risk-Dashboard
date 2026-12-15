@@ -293,3 +293,88 @@ def optimization_allocation_chart(optimization_results):
     fig = apply_dashboard_theme(fig)
 
     return fig
+
+def efficient_frontier_chart(frontier_data, portfolio_points):
+
+    fig = go.Figure()
+
+    fig.add_trace(
+        go.Scatter(
+            x=frontier_data["volatilities"],
+            y=frontier_data["returns"],
+            mode="markers",
+            name="Simulated Portfolios",
+            marker=dict(
+                size=5,
+                color=frontier_data["sharpe_ratios"],
+                colorscale="Viridis",
+                showscale=True,
+                opacity=0.5,
+                colorbar=dict(
+                    title="Sharpe Ratio"
+                )
+            ),
+            hovertemplate=(
+                "Volatility: %{x:.2%}<br>"
+                "Return: %{y:.2%}"
+                "<extra></extra>"
+            )
+        )
+    )
+
+    fig.add_trace(
+        go.Scatter(
+            x=frontier_data["frontier_volatilities"],
+            y=frontier_data["frontier_returns"],
+            mode="lines",
+            name="Efficient Frontier",
+            line=dict(
+                color="#2563EB",
+                width=3
+            )
+        )
+    )
+
+    colors = {
+        "Current Portfolio": "#9333EA",
+        "Minimum Volatility": "#16A34A",
+        "Maximum Sharpe Ratio": "#F59E0B"
+    }
+
+    for name, statistics in portfolio_points.items():
+
+        portfolio_return, volatility = statistics
+
+        fig.add_trace(
+            go.Scatter(
+                x=[volatility],
+                y=[portfolio_return],
+                mode="markers",
+                name=name,
+                marker=dict(
+                    size=13,
+                    color=colors[name],
+                    line=dict(
+                        color="white",
+                        width=2
+                    )
+                ),
+                hovertemplate=(
+                    "Volatility: %{x:.2%}<br>"
+                    "Return: %{y:.2%}"
+                    "<extra></extra>"
+                )
+            )
+        )
+
+    fig.update_layout(
+        title="Efficient Frontier",
+        xaxis_title="Annualized Volatility",
+        yaxis_title="Annualized Return",
+        height=550
+    )
+
+    fig.update_xaxes(tickformat=".0%")
+    fig.update_yaxes(tickformat=".0%")
+
+    return apply_dashboard_theme(fig)

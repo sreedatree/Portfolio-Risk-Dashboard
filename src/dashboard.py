@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import numpy as np
 from data_loader import load_prices
 from risk_metrics import calculate_risk_metrics
 from risk_analysis import generate_risk_analysis
@@ -10,6 +11,7 @@ from charts import sector_allocation_chart
 from charts import rolling_volatility_chart
 from charts import risk_profile_chart
 from charts import optimization_allocation_chart
+from charts import efficient_frontier_chart
 from insights import generate_insights
 from stock_info import get_stock_info
 from health_score import calculate_health_score
@@ -21,7 +23,12 @@ from calculations import calculate_rolling_volatility
 from calculations import calculate_stock_performance
 from calculations import calculate_portfolio_returns
 from executive_summary import generate_executive_summary
+from portfolio_optimization import compare_optimized_portfolios
 from portfolio_optimization import optimize_portfolio
+from portfolio_optimization import (
+    generate_efficient_frontier,
+    portfolio_statistics
+)
 
 
 def section_header(title, caption):
@@ -699,6 +706,162 @@ try:
 
 except Exception as error:
     st.error(f"Portfolio optimization failed: {error}")
+
+section_header(
+    "Efficient Frontier",
+    "Explore the relationship between portfolio risk and return."
+)
+
+if len(prices.columns) < 2:
+
+    st.info(
+        "Add at least two stocks to generate an efficient frontier."
+    )
+
+elif st.checkbox("Show Efficient Frontier"):
+
+    try:
+
+        with st.spinner("Calculating efficient frontier..."):
+
+            frontier_data = generate_efficient_frontier(prices)
+
+            returns = prices.pct_change().dropna()
+
+            annual_returns = returns.mean().to_numpy() * 252
+
+            covariance_matrix = (
+                returns.cov().to_numpy() * 252
+            )
+
+            min_vol_weights = optimize_portfolio(
+                prices,
+                strategy="min_volatility"
+            )
+
+            max_sharpe_weights = optimize_portfolio(
+                prices,
+                strategy="max_sharpe"
+            )
+
+            portfolio_points = {
+                "Current Portfolio": portfolio_statistics(
+                    np.asarray(weights),
+                    annual_returns,
+                    covariance_matrix
+                ),
+
+                "Minimum Volatility": portfolio_statistics(
+                    min_vol_weights,
+                    annual_returns,
+                    covariance_matrix
+                ),
+
+                "Maximum Sharpe Ratio": portfolio_statistics(
+                    max_sharpe_weights,
+                    annual_returns,
+                    covariance_matrix
+                )
+            }
+
+            frontier_fig = efficient_frontier_chart(
+                frontier_data,
+                portfolio_points
+            )
+
+            st.plotly_chart(
+                frontier_fig,
+                use_container_width=True
+            )
+
+        st.caption(
+            "The efficient frontier is calculated using "
+            "historical market data and does not predict "
+            "future portfolio performance."
+        )
+
+    except Exception as error:
+
+        st.error(
+            f"Efficient frontier calculation failed: {error}"
+        )
+
+section_header(
+    "Optimization Performance Comparison",
+    "Compare the historical risk and return characteristics "
+    "of your current portfolio and optimized alternatives."
+)
+
+try:
+
+    optimization_comparison = compare_optimized_portfolios(
+        prices,
+        weights
+    )
+
+    comparison_df = pd.DataFrame(
+        optimization_comparison
+    ).T
+
+    st.dataframe(
+        comparison_df.style.format({
+            "Annual Return": "{:.2%}",
+            "Annual Volatility": "{:.2%}",
+            "Sharpe Ratio": "{:.2f}"
+        }),
+        use_container_width=True
+    )
+
+    current = optimization_comparison["Current Portfolio"]
+    min_vol = optimization_comparison["Minimum Volatility"]
+    max_sharpe = optimization_comparison["Maximum Sharpe Ratio"]
+
+    volatility_reduction = (
+        current["Annual Volatility"]
+        - min_vol["Annual Volatility"]
+    )
+
+    sharpe_improvement = (
+        max_sharpe["Sharpe Ratio"]
+        - current["Sharpe Ratio"]
+    )
+
+    return_change = (
+        max_sharpe["Annual Return"]
+        - current["Annual Return"]
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Volatility Reduction",
+        f"{volatility_reduction * 100:.2f} pp",
+        help="Reduction in annualized volatility under "
+             "the minimum volatility strategy."
+    )
+
+    col2.metric(
+        "Sharpe Ratio Improvement",
+        f"{sharpe_improvement:+.2f}",
+        help="Change in historical risk-adjusted return "
+             "under the maximum Sharpe ratio strategy."
+    )
+
+    col3.metric(
+        "Annual Return Change",
+        f"{return_change * 100:+.2f} pp",
+        help="Change in annualized historical return "
+             "under the maximum Sharpe ratio strategy."
+    )
+
+    st.caption(
+        "These comparisons reflect historical, in-sample "
+        "optimization results and do not guarantee future performance."
+    )
+
+except Exception as error:
+
+    st.error(f"Unable to compare optimized portfolios: {error}")
 
 # Present generated market insights and dashboard version information.
 section_header(
