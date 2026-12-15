@@ -39,3 +39,36 @@ for weights in [min_vol_weights, max_sharpe_weights]:
     assert np.all(weights <= 1 + 1e-8)
 
 print("\nAll allocation checks passed!")
+
+from portfolio_optimization import compare_optimized_portfolios
+
+current_weights = np.ones(len(prices.columns)) / len(prices.columns)
+
+comparison = compare_optimized_portfolios(
+    prices,
+    current_weights
+)
+
+current = comparison["Current Portfolio"]
+min_vol = comparison["Minimum Volatility"]
+max_sharpe = comparison["Maximum Sharpe Ratio"]
+
+tolerance = 1e-6
+
+assert min_vol["Annual Volatility"] <= (
+    current["Annual Volatility"] + tolerance
+)
+
+assert min_vol["Annual Volatility"] <= (
+    max_sharpe["Annual Volatility"] + tolerance
+)
+
+assert max_sharpe["Sharpe Ratio"] >= (
+    current["Sharpe Ratio"] - tolerance
+)
+
+assert max_sharpe["Sharpe Ratio"] >= (
+    min_vol["Sharpe Ratio"] - tolerance
+)
+
+print("All optimization performance checks passed!")
