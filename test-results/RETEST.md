@@ -46,3 +46,51 @@ The live dashboard showed NVDA as best performer and JNJ as worst performer. The
 Screenshots, page text, and Playwright traces for all 19 scenarios are saved beside the JSON results under `test-results/playwright/retest-2026-11-10-162346/`. Generated evidence is ignored by Git. The baseline report and prior verification artifacts were preserved.
 
 The checks cover the main dashboard workflows and the reported defects. They are not a complete audit of all financial formulas, accessibility, browser engines, or data-provider outages. Historical data can change when Yahoo adjusts prices.
+
+
+## December 15, 2026 — optimization and frontier retest
+
+**Final result: 29/35 Playwright scenarios passed; six previously reported analytics/content checks failed.** All 19 standard browser scenarios passed. All four new optimization checks passed, verifying allocation constraints and chart agreement, maximum-Sharpe strategy switching without changing manual allocations, optimization comparison objectives and headline consistency, and efficient-frontier rendering and toggling. The frontier rendered 2,000 simulated portfolios plus an optimized boundary and portfolio markers. Rebuilding a single-stock portfolio also confirmed that the frontier control is replaced by guidance to add another stock.
+
+The six remaining failures reproduce the [November 12 findings](REVIEW-2026-11-12.md):
+
+- Energy concentration incorrectly produces a Technology recommendation.
+- Health insights repeat under multiple recommendations.
+- Zero-weight holdings inflate the diversification assessment.
+- Portfolio A's headline Sharpe is 1.04, while its A/B comparison value is approximately 1.1373.
+- Portfolio A and a later-listed Portfolio B can use different historical windows.
+- Adding a later-listed holding can leave the SPY benchmark covering a longer period than the portfolio.
+
+Displayed Python exceptions: **0**. Uncaught browser JavaScript errors: **0** in the final scenario results.
+
+This run used Playwright 1.60.0 and installed headless Google Chrome against a separate Streamlit server on port 8503, with live Yahoo Finance data and independent reference returns. Desktop and mobile viewports were 1440 × 1000 and 390 × 844. The analysis period remained January 1, 2022 through January 1, 2025, exclusive of the end date. Application code was not changed by this test task. The source was based on commit `20ca3433b5378520f65e7001948bc2eb752468b0`; the footer changed externally from v3.1 to v3.7 during testing, so the completion check now accepts version changes. Other concurrent workspace changes were preserved.
+
+The test suite's chart/table expectations were updated for the new optimization sections. Initial new-test failures came from Streamlit's accessible dropdown name and visually hidden checkbox input; the affected checks were corrected to use the selected-value label and visible checkbox label, then all four optimization scenarios were rerun successfully. The final totals use the first 31 scenarios from the full run and the four verified optimization reruns, excluding superseded harness failures. No offline test run is claimed for this date.
+
+- [Combined final results](playwright/2026-12-15/results.json)
+- [Full initial run](playwright/2026-12-15/full/results.json)
+- [Verified optimization rerun](playwright/2026-12-15/optimization-verified/results.json)
+- [Independent reference returns](playwright/2026-12-15/full/reference-returns.json)
+- [Comparison table delivered to the browser](playwright/2026-12-15/full/comparison-table.json)
+- [Updated run instructions](../tests/README.md)
+
+Screenshots, page text, and Playwright traces are saved beside each run's JSON. Raw artifacts remain local and ignored by Git. The checks cover Chromium workflows and selected analytics consistency; they do not constitute a complete financial-formula or cross-browser audit.
+
+
+## December 15, 2026 — verification after the six fixes
+
+**Result: 35/35 Playwright scenarios passed in one fresh full run.** All six previously failing checks now pass: actual sector names in concentration recommendations, nonduplicated health insights, diversification based on funded holdings, consistent headline/comparison Sharpe ratios, a common Portfolio A/B window for later-listed stocks, and aligned portfolio/SPY periods. Standard editing, validation, recovery, independent browser sessions, mobile layout, and all four optimization/frontier checks also passed.
+
+The existing test suite ran unchanged with `--extended` against the updated application on a fresh local Streamlit server at port 8503, using headless Google Chrome and live Yahoo Finance responses. No application functions or prices were mocked. The default period remained January 1, 2022 through January 1, 2025, with an exclusive end date. The comparison table now reports Portfolio A's Sharpe as approximately 1.0363, consistent with the rounded headline of 1.04.
+
+Displayed Python exceptions: **0**. Uncaught browser JavaScript errors: **0**. Screenshot/text capture failures: **0**. Application source hashes before and after the run matched. This verification task did not change application code or test assertions.
+
+The focused offline script `src/test_regression.py` also passed. It verifies shared usable price dates, equal initial valuations, comparison/growth consistency, shared Sharpe calculations across analytics and optimization, and zero-weight diversification handling. This is separate from the older 11-test offline suite, which was not rerun in this session.
+
+- [Full results: 35 passing scenarios](playwright/2026-12-15/retest-after-fixes/results.json)
+- [Offline regression log](playwright/2026-12-15/retest-after-fixes/regression.log)
+- [Comparison table received by the browser](playwright/2026-12-15/retest-after-fixes/comparison-table.json)
+- [Corrected Energy recommendation screenshot](playwright/2026-12-15/retest-after-fixes/26-extended-concentration-recommendation-names-the-actual-sector.png)
+- [Source hashes before](playwright/2026-12-15/retest-after-fixes/source-before.json) and [after](playwright/2026-12-15/retest-after-fixes/source-after.json)
+
+Screenshots, page text, and traces for every scenario are saved beside the results JSON. This run verifies the covered Chromium workflows and selected analytics consistency; it is not a complete audit of every financial formula or browser engine. Prior failing-run evidence is preserved above.

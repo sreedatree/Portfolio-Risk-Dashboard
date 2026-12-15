@@ -25,7 +25,7 @@ def main():
     parser.add_argument("--output", default="test-results/playwright")
     parser.add_argument("--executable", help="Installed Chrome/Chromium executable")
     parser.add_argument("--match", default="", help="Only run checks whose names contain this text")
-    parser.add_argument("--extended", action="store_true", help="Include recovery and analytics consistency checks")
+    parser.add_argument("--extended", action="store_true", help="Include recovery, analytics consistency, and optimization checks")
     args = parser.parse_args()
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -56,15 +56,15 @@ def main():
                 return app && app.getAttribute('data-test-script-state') === 'notRunning';
             }""", timeout=90000)
             if complete:
-                expect(page.get_by_text("Portfolio Risk Dashboard v3.1 Beta", exact=False)).to_be_visible(timeout=10000)
+                expect(page.get_by_text(re.compile(r"Portfolio Risk Dashboard v\d+(?:\.\d+)* Beta"))).to_be_visible(timeout=10000)
 
         def fresh(page):
             page.goto(args.url, wait_until="domcontentloaded")
             expect(page.get_by_role("heading", name="Portfolio Risk Dashboard", exact=True)).to_be_visible(timeout=30000)
             expect(page.get_by_role("textbox", name="Enter Portfolio B tickers")).to_be_visible(timeout=90000)
             settled(page)
-            expect(page.get_by_test_id("stPlotlyChart")).to_have_count(6, timeout=15000)
-            expect(page.get_by_test_id("stDataFrame")).to_have_count(2, timeout=15000)
+            expect(page.get_by_test_id("stPlotlyChart")).to_have_count(7, timeout=15000)
+            expect(page.get_by_test_id("stDataFrame")).to_have_count(4, timeout=15000)
 
         def sidebar(page):
             return page.get_by_test_id("stSidebar")
@@ -170,8 +170,8 @@ def main():
         def initial(page):
             no_exception(page)
             assert page.get_by_role("slider").count() == 6
-            expect(page.get_by_test_id("stPlotlyChart")).to_have_count(6)
-            expect(page.get_by_test_id("stDataFrame")).to_have_count(2)
+            expect(page.get_by_test_id("stPlotlyChart")).to_have_count(7)
+            expect(page.get_by_test_id("stDataFrame")).to_have_count(4)
             for label in ["Portfolio Return", "S&P 500 Return", "Outperformance", "Volatility",
                           "Beta", "Sharpe Ratio", "Sortino Ratio", "Max Drawdown", "Value at Risk (95%)"]:
                 assert re.fullmatch(r"-?\d+(\.\d+)?%?", value(page, label)), label
@@ -298,16 +298,16 @@ def main():
             submit_comparison(page, "  googl, aapl  ")
             settled(page)
             no_exception(page)
-            expect(page.get_by_test_id("stPlotlyChart")).to_have_count(6)
-            expect(page.get_by_test_id("stDataFrame")).to_have_count(2)
+            expect(page.get_by_test_id("stPlotlyChart")).to_have_count(7)
+            expect(page.get_by_test_id("stDataFrame")).to_have_count(4)
         run("Portfolio B accepts another valid portfolio", comparison_valid)
 
         def comparison_blank(page):
             submit_comparison(page, " , , ")
             settled(page)
             no_exception(page)
-            expect(page.get_by_test_id("stPlotlyChart")).to_have_count(5)
-            expect(page.get_by_test_id("stDataFrame")).to_have_count(1)
+            expect(page.get_by_test_id("stPlotlyChart")).to_have_count(6)
+            expect(page.get_by_test_id("stDataFrame")).to_have_count(3)
         run("Blank Portfolio B safely hides comparison", comparison_blank)
 
         def comparison_bad(page):
@@ -389,18 +389,20 @@ def main():
                 expect(page.get_by_role("slider")).to_have_count(1)
                 for label in ["Portfolio Return", "Volatility", "Beta", "Sharpe Ratio", "Sortino Ratio"]:
                     assert re.fullmatch(r"-?\d+(\.\d+)?%?", value(page, label)), label
+                expect(page.get_by_text("Add at least two stocks to generate an efficient frontier.", exact=True)).to_be_visible()
+                expect(page.get_by_role("checkbox", name="Show Efficient Frontier")).to_have_count(0)
             run("Extended: remove every holding and rebuild a single stock portfolio", empty_recovery)
 
             def comparison_recovery(page):
                 before = value(page, "Portfolio Return")
                 submit_comparison(page, "AAPL, ZZZZINVALID123")
                 expect(page.get_by_text(re.compile("Unable to compare Portfolio B:.*ZZZZINVALID123"))).to_be_visible()
-                expect(page.get_by_test_id("stDataFrame")).to_have_count(1)
+                expect(page.get_by_test_id("stDataFrame")).to_have_count(3)
                 assert value(page, "Portfolio Return") == before
                 submit_comparison(page, " msft, MSFT, , aapl ")
                 settled(page)
                 no_exception(page)
-                expect(page.get_by_test_id("stDataFrame")).to_have_count(2)
+                expect(page.get_by_test_id("stDataFrame")).to_have_count(4)
                 expect(page.get_by_test_id("stAlert").filter(has_text="Unable to compare")).to_have_count(0)
                 assert value(page, "Portfolio Return") == before
             run("Extended: partially invalid comparison recovers without changing Portfolio A", comparison_recovery)
@@ -514,6 +516,96 @@ def main():
                                                if y is not None and math.isfinite(y)) for trace in traces}
                 assert len(set(starts.values())) == 1, f"Portfolio and SPY start at different dates: {starts}"
             run("Extended: adding a newer listing aligns benchmark and portfolio dates", benchmark_dates)
+
+            def latest_table(page, columns):
+                tables = [table for table in page.dashboard_tables if set(columns).issubset(table.columns)]
+                assert tables, f"Browser did not receive a table with columns {columns}"
+                return tables[-1]
+
+            def optimization_weights(page):
+                table = latest_table(page, ["Ticker", "Current Weight", "Optimized Weight", "Weight Change"])
+                assert list(table["Ticker"]) == DEFAULTS
+                optimized = table["Optimized Weight"].tolist()
+                assert all(math.isfinite(weight) and -1e-8 <= weight <= 1 + 1e-8 for weight in optimized)
+                assert abs(sum(optimized) - 1) < 1e-6
+                assert all(abs(weight - 1 / 6) < 1e-8 for weight in table["Current Weight"])
+                for _, row in table.iterrows():
+                    assert abs(row["Weight Change"] - (row["Optimized Weight"] - row["Current Weight"])) < 1e-10
+                traces = charts(page, "Current vs. Optimized Allocation")
+                optimized_trace = next(trace for trace in traces if trace["name"] == "Optimized Allocation")
+                assert optimized_trace["x"] == DEFAULTS
+                assert len(optimized_trace["y"]) == len(optimized)
+                assert all(abs(a - b) < 1e-10 for a, b in zip(optimized_trace["y"], optimized))
+                return dict(zip(DEFAULTS, optimized))
+
+            def minimum_volatility(page):
+                no_exception(page)
+                expect(page.get_by_role("combobox", name=re.compile(r"Selected Minimum Volatility.*Optimization Strategy$"))).to_be_visible()
+                return {"optimized_weights": optimization_weights(page)}
+            run("Extended: optimization minimum volatility allocation satisfies constraints and matches its chart", minimum_volatility)
+
+            def maximum_sharpe(page):
+                original_return = value(page, "Portfolio Return")
+                original_weights = optimization_weights(page)
+                page.get_by_role("combobox", name=re.compile(r"Optimization Strategy$")).click()
+                page.get_by_role("option", name="Maximum Sharpe Ratio", exact=True).click()
+                page.wait_for_timeout(300)
+                settled(page)
+                no_exception(page)
+                expect(page.get_by_text("Finds an allocation that maximizes historical risk-adjusted returns.", exact=True)).to_be_visible()
+                optimized = optimization_weights(page)
+                assert max(abs(optimized[t] - original_weights[t]) for t in DEFAULTS) > 0.01
+                assert value(page, "Portfolio Return") == original_return
+                return {"optimized_weights": optimized, "original_portfolio_return": original_return}
+            run("Extended: optimization maximum Sharpe strategy changes the solution and preserves manual allocation", maximum_sharpe)
+
+            def optimization_comparison(page):
+                table = latest_table(page, ["Annual Return", "Annual Volatility", "Sharpe Ratio"])
+                assert set(table.index) == {"Current Portfolio", "Minimum Volatility", "Maximum Sharpe Ratio"}
+                assert all(math.isfinite(float(v)) for v in table.to_numpy().ravel())
+                current = table.loc["Current Portfolio"]
+                min_vol = table.loc["Minimum Volatility"]
+                max_sharpe = table.loc["Maximum Sharpe Ratio"]
+                assert min_vol["Annual Volatility"] <= current["Annual Volatility"] + 1e-6
+                assert max_sharpe["Sharpe Ratio"] >= current["Sharpe Ratio"] - 1e-6
+                assert abs(current["Sharpe Ratio"] - float(value(page, "Sharpe Ratio"))) < 0.0051
+                assert abs(current["Annual Volatility"] * 100 - float(value(page, "Volatility").rstrip("%"))) < 0.0051
+                reduction = float(value(page, "Volatility Reduction").replace(" pp", ""))
+                improvement = float(value(page, "Sharpe Ratio Improvement"))
+                assert abs(reduction - (current["Annual Volatility"] - min_vol["Annual Volatility"]) * 100) < 0.0051
+                assert abs(improvement - (max_sharpe["Sharpe Ratio"] - current["Sharpe Ratio"])) < 0.0051
+                return table.to_dict(orient="index")
+            run("Extended: optimization comparison improves objectives and matches headline metrics", optimization_comparison)
+
+            def frontier_toggle(page):
+                original_return = value(page, "Portfolio Return")
+                toggle = page.get_by_role("checkbox", name="Show Efficient Frontier", exact=True)
+                expect(toggle).not_to_be_checked()
+                # Streamlit visually hides the input; users click its label.
+                page.get_by_text("Show Efficient Frontier", exact=True).click()
+                expect(toggle).to_be_checked()
+                page.wait_for_timeout(300)
+                settled(page)
+                no_exception(page)
+                expect(page.get_by_test_id("stPlotlyChart")).to_have_count(8)
+                traces = charts(page, "Efficient Frontier")
+                assert {trace["name"] for trace in traces} == {
+                    "Simulated Portfolios", "Efficient Frontier", "Current Portfolio", "Minimum Volatility", "Maximum Sharpe Ratio"}
+                for trace in traces:
+                    assert trace["x"] and len(trace["x"]) == len(trace["y"])
+                    assert all(math.isfinite(v) for v in trace["x"] + trace["y"])
+                assert len(next(t for t in traces if t["name"] == "Simulated Portfolios")["x"]) == 2000
+                frontier_points = len(next(t for t in traces if t["name"] == "Efficient Frontier")["x"])
+                assert frontier_points >= 2
+                page.get_by_text("Show Efficient Frontier", exact=True).click()
+                expect(toggle).not_to_be_checked()
+                page.wait_for_timeout(300)
+                settled(page)
+                no_exception(page)
+                expect(page.get_by_test_id("stPlotlyChart")).to_have_count(7)
+                assert value(page, "Portfolio Return") == original_return
+                return {"frontier_points": frontier_points}
+            run("Extended: optimization efficient frontier renders finite data and toggles without changing holdings", frontier_toggle)
         browser.close()
 
     passed = sum(result["status"] == "PASS" for result in results)
