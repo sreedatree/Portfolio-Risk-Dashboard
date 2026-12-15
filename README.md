@@ -13,11 +13,12 @@ data analysis, quantitative finance, and mathematical optimization.
 
 ## Project Status
 
-**Current Version:** Version 3.6 (In Development)
+**Current Version:** Version 3.7 (In Development)
 
-Version 3 introduces advanced financial risk analytics, benchmark 
-comparisons, interactive portfolio comparisons, automated risk 
-interpretations, and mathematical portfolio optimization.
+Version 3.6 introduces mathematical portfolio optimization,
+interactive allocation comparisons, Monte Carlo simulations,
+efficient frontier visualization, and optimized portfolio
+performance comparisons.
 
 ### Development Progress
 
@@ -95,7 +96,7 @@ visualizations are currently in development.
 - Plain-English interpretations of financial risk metrics
 - Automated portfolio risk classification
 
-### Portfolio Optimization (In Development)
+### Portfolio Optimization
 
 - Minimum Volatility optimization
 - Maximum Sharpe Ratio optimization
@@ -104,6 +105,12 @@ visualizations are currently in development.
 - Long-only portfolio allocations
 - Automatic allocation weight calculations
 - Allocation constraint validation
+- Interactive optimization strategy selection
+- Current vs. optimized allocation visualization
+- Monte Carlo simulation of 2,000 portfolios
+- Mathematically calculated efficient frontier
+- Optimized portfolio performance comparisons
+- Historical risk-adjusted return analysis
 
 The optimization engine currently operates independently 
 of the dashboard. Interactive integration is in development.
